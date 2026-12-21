@@ -416,6 +416,7 @@ class SettingsUpdate(BaseModel):
 class ItemCreate(BaseModel):
     name: str
     product_id: str
+    product_code: str = ""
     min_per_bag: Optional[int] = None  # SKU bag override (optional)
     max_per_bag: Optional[int] = None
 
@@ -425,8 +426,22 @@ class ItemEdit(BaseModel):
     Distinct from ItemBagUpdate which strictly enforces both bag fields."""
     name: Optional[str] = None
     product_id: Optional[str] = None
+    product_code: Optional[str] = None
     min_per_bag: Optional[int] = None
     max_per_bag: Optional[int] = None
+
+
+async def _clean_product_code(code: str, exclude_id: Optional[str] = None) -> str:
+    c = (code or "").strip().upper()
+    if not c:
+        raise HTTPException(status_code=400, detail="Product code is required")
+    flt: Dict[str, Any] = {"product_code": {"$regex": f"^{re.escape(c)}$", "$options": "i"}}
+    if exclude_id:
+        flt["id"] = {"$ne": exclude_id}
+    dup = await db.items.find_one(flt, {"_id": 0, "name": 1})
+    if dup:
+        raise HTTPException(status_code=400, detail=f"Product code {c} is already used by {dup['name']}")
+    return c
 
 
 class DispatchStockIn(BaseModel):
@@ -1783,6 +1798,9 @@ async def search_items(q: str = "", product_id: Optional[str] = None, limit: int
     all_items = await db.items.find(filt, {"_id": 0}).to_list(5000)
     if not q:
         return all_items[:limit]
+    code_hits = [it for it in all_items if it.get("product_code") and it["product_code"].lower() == q.lower()]
+    if code_hits:
+        return code_hits[:limit]
     names = [it["name"] for it in all_items]
     matches = rf_process.extract(q, names, scorer=fuzz.WRatio,
                                   processor=rf_utils.default_process, limit=limit)
@@ -1819,9 +1837,11 @@ async def create_item(body: ItemCreate, admin=Depends(require_action("add:produc
         raise HTTPException(status_code=400, detail="Item name required")
     if await db.items.find_one({"name": name, "product_id": body.product_id}):
         raise HTTPException(status_code=400, detail="An item with this name already exists under this product")
+    code = await _clean_product_code(body.product_code)
     doc = {
         "id": str(uuid.uuid4()),
         "name": name,
+        "product_code": code,
         "category": prod["name"],
         "product_id": body.product_id,
         "product_name": prod["name"],
@@ -1857,6 +1877,8 @@ async def update_item(iid: str, body: ItemEdit, user=Depends(require_action("edi
         if dup:
             raise HTTPException(status_code=400, detail="Another item with this name exists under the same product")
         update["name"] = nm
+    if body.product_code is not None:
+        update["product_code"] = await _clean_product_code(body.product_code, exclude_id=iid)
     if body.product_id is not None and body.product_id != existing.get("product_id"):
         prod = await db.products.find_one({"id": body.product_id}, {"_id": 0})
         if not prod:

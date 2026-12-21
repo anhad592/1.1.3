@@ -19,6 +19,9 @@ import BomDialog from "@/components/BomDialog";
 import ProductLinksDialog from "@/components/ProductLinksDialog";
 import RestoreMissingBanner from "@/components/RestoreMissingBanner";
 
+const skuMatches = (it, q) =>
+  (it.name || "").toLowerCase().includes(q) || (it.product_code || "").toLowerCase().includes(q);
+
 function groupItemsByProduct(items) {
   return items.reduce((acc, it) => {
     const pid = it.product_id || "_unassigned";
@@ -46,12 +49,13 @@ export default function Products() {
   const [addVals, setAddVals] = useState({ name: "", max_per_bag: "", variants: "" });
   // Admin: add-SKU dialog (per master product)
   const [addSkuFor, setAddSkuFor] = useState(null); // master product
-  const [addSkuVals, setAddSkuVals] = useState({ name: "", max_per_bag: "", prices: {} });
+  const [addSkuVals, setAddSkuVals] = useState({ name: "", code: "", max_per_bag: "", prices: {} });
   // All price lists — loaded once so the Add-SKU dialog can render an input row per list.
   const [priceLists, setPriceLists] = useState([]);
   // Admin: edit-SKU-name dialog
   const [editSku, setEditSku] = useState(null);
   const [editSkuName, setEditSkuName] = useState("");
+  const [editSkuCode, setEditSkuCode] = useState("");
   // Admin: BOM editor dialog
   const [bomFor, setBomFor] = useState(null);
   // Search query - filters both master products and their SKUs by name
@@ -81,14 +85,14 @@ export default function Products() {
   const filteredProducts = !q ? products : products.filter((p) => {
     if ((p.name || "").toLowerCase().includes(q)) return true;
     const skus = itemsByProduct[p.id] || [];
-    return skus.some((it) => (it.name || "").toLowerCase().includes(q));
+    return skus.some((it) => skuMatches(it, q));
   });
   const productMatched = (p) => !q ? false : (p.name || "").toLowerCase().includes(q);
   const filteredSkusFor = (p) => {
     const list = itemsByProduct[p.id] || [];
     if (!q) return list;
     if (productMatched(p)) return list; // whole product matched → show all SKUs
-    return list.filter((it) => (it.name || "").toLowerCase().includes(q));
+    return list.filter((it) => skuMatches(it, q));
   };
 
   const toggleExpand = (pid) => setExpanded((e) => ({ ...e, [pid]: !e[pid] }));
@@ -213,12 +217,13 @@ export default function Products() {
     // can fill them all in one shot when creating a new SKU.
     const blankPrices = {};
     for (const pl of priceLists) blankPrices[pl.id] = "";
-    setAddSkuVals({ name: "", max_per_bag: "", prices: blankPrices });
+    setAddSkuVals({ name: "", code: "", max_per_bag: "", prices: blankPrices });
   };
 
   const saveAddSku = async () => {
     if (!addSkuVals.name.trim()) { toast.error(t("products.errors.nameRequired")); return; }
-    const body = { name: addSkuVals.name.trim(), product_id: addSkuFor.id };
+    if (!addSkuVals.code.trim()) { toast.error("Product code is required"); return; }
+    const body = { name: addSkuVals.name.trim(), product_id: addSkuFor.id, product_code: addSkuVals.code.trim() };
     if (addSkuVals.max_per_bag !== "") {
       const mx = Number(addSkuVals.max_per_bag);
       if (mx <= 0) { toast.error(t("products.errors.validMax")); return; }
@@ -256,12 +261,18 @@ export default function Products() {
   const openEditSku = (it) => {
     setEditSku(it);
     setEditSkuName(it.name);
+    setEditSkuCode(it.product_code || "");
   };
 
   const saveEditSku = async () => {
     if (!editSkuName.trim()) { toast.error(t("products.errors.nameRequired")); return; }
     try {
-      await api.patch(`/items/${editSku.id}`, { name: editSkuName.trim() });
+      const body = { name: editSkuName.trim() };
+      if (editSkuCode.trim().toUpperCase() !== (editSku.product_code || "")) {
+        if (!editSkuCode.trim()) { toast.error("Product code is required"); return; }
+        body.product_code = editSkuCode.trim();
+      }
+      await api.patch(`/items/${editSku.id}`, body);
       toast.success(t("products.success.skuRenamed"));
       setEditSku(null);
       load();
@@ -305,7 +316,7 @@ export default function Products() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search products or SKUs…"
+              placeholder="Search products, SKUs or codes…"
               data-testid="products-search"
               className="h-10 rounded-sm pl-9 pr-8 w-full sm:w-64 border-slate-300"
             />
@@ -427,6 +438,15 @@ export default function Products() {
                                   data-testid={`sku-row-${it.id}`}>
                                <div className="col-span-12 sm:col-span-6 min-w-0">
                                  <div className="text-sm font-bold text-slate-900 truncate flex items-center gap-2">
+                                   {it.product_code ? (
+                                     <span className="shrink-0 font-mono-num text-[11px] font-bold text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-sm"
+                                           data-testid={`sku-code-${it.id}`}>{it.product_code}</span>
+                                   ) : canEditProducts ? (
+                                     <button type="button" onClick={() => openEditSku(it)} data-testid={`sku-add-code-${it.id}`}
+                                             className="shrink-0 text-[10px] font-bold text-slate-500 border border-dashed border-slate-300 px-1.5 py-0.5 rounded-sm hover:bg-slate-50">
+                                       + Code
+                                     </button>
+                                   ) : null}
                                    {it.name}
                                    {hasOverride && (
                                      <span className="text-[9px] uppercase tracking-wider font-bold text-[#E65100] bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded-sm">
@@ -611,6 +631,13 @@ export default function Products() {
                      data-testid="add-sku-name" className="h-11 rounded-sm mt-1" />
             </div>
             <div>
+              <Label className="text-xs font-bold uppercase">Product code <span className="text-rose-600">*</span></Label>
+              <Input value={addSkuVals.code}
+                     onChange={(e) => setAddSkuVals((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                     placeholder="e.g. SS-SPL-B"
+                     data-testid="add-sku-code" className="h-11 rounded-sm mt-1 font-mono-num" />
+            </div>
+            <div>
               <Label className="text-xs font-bold uppercase">{t("products.addSkuMaxOptional", { def: addSkuFor?.max_per_bag })}</Label>
               <Input type="number" min="1" value={addSkuVals.max_per_bag}
                      onChange={(e) => setAddSkuVals((p) => ({ ...p, max_per_bag: e.target.value }))}
@@ -683,6 +710,13 @@ export default function Products() {
               <Input value={editSkuName}
                      onChange={(e) => setEditSkuName(e.target.value)}
                      data-testid="edit-sku-name" className="h-11 rounded-sm mt-1" />
+            </div>
+            <div>
+              <Label className="text-xs font-bold uppercase">Product code</Label>
+              <Input value={editSkuCode}
+                     onChange={(e) => setEditSkuCode(e.target.value.toUpperCase())}
+                     placeholder="e.g. SS-SPL-B"
+                     data-testid="edit-sku-code" className="h-11 rounded-sm mt-1 font-mono-num" />
             </div>
           </div>
           <DialogFooter>
