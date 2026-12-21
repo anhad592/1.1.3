@@ -1615,6 +1615,120 @@ async def update_product(pid: str, body: ProductUpdate, user=Depends(require_act
     return await db.products.find_one({"id": pid}, {"_id": 0})
 
 
+async def _item_links(item_ids: List[str]) -> Dict[str, Any]:
+    """Where these SKUs are used: dispatch slips, orders, price lists."""
+    ids = list(item_ids)
+    disp, orders, pls = [], [], []
+    if ids:
+        async for d in db.dispatches.find({"items.item_id": {"$in": ids}},
+                                          {"_id": 0, "slip_no": 1, "customer_name": 1, "dispatched_at": 1, "items": 1}).sort("dispatched_at", -1):
+            for it in d.get("items") or []:
+                if it.get("item_id") in ids:
+                    disp.append({"slip_no": d.get("slip_no"), "party": d.get("customer_name"),
+                                 "date": str(d.get("dispatched_at") or "")[:10], "item_name": it.get("item_name"),
+                                 "quantity": it.get("quantity")})
+        async for o in db.orders.find({"$or": [{"items.item_id": {"$in": ids}}, {"original_items.item_id": {"$in": ids}}]},
+                                      {"_id": 0, "id": 1, "order_no": 1, "customer_name": 1, "order_date": 1, "created_at": 1, "status": 1}).sort("created_at", -1):
+            orders.append({"order_no": o.get("order_no"), "party": o.get("customer_name"), "status": o.get("status"),
+                           "date": str(o.get("order_date") or o.get("created_at") or "")[:10]})
+        pl_ids = await db.price_list_items.distinct("price_list_id", {"item_id": {"$in": ids}})
+        async for pl in db.price_lists.find({"id": {"$in": pl_ids}}, {"_id": 0, "name": 1}):
+            pls.append(pl.get("name"))
+    return {"dispatches": disp, "orders": orders, "price_lists": pls,
+            "linked": bool(disp or orders)}
+
+
+@api_router.get("/items/{iid}/links")
+async def item_links(iid: str, user=Depends(get_current_user)):
+    it = await db.items.find_one({"id": iid}, {"_id": 0, "id": 1, "name": 1})
+    if not it:
+        raise HTTPException(status_code=404, detail="Item not found")
+    return {"item": it, **(await _item_links([iid]))}
+
+
+@api_router.get("/products/{pid}/links")
+async def product_links(pid: str, user=Depends(get_current_user)):
+    prod = await db.products.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1})
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found")
+    skus = await db.items.find({"product_id": pid}, {"_id": 0, "id": 1, "name": 1}).to_list(5000)
+    return {"product": prod, "skus": skus, **(await _item_links([s["id"] for s in skus]))}
+
+
+async def _missing_linked_items() -> Dict[str, Dict[str, Any]]:
+    """SKUs that were deleted but are still on dispatch slips / orders / price lists."""
+    have = set(await db.items.distinct("id"))
+    miss: Dict[str, Dict[str, Any]] = {}
+
+    def add(it, where, ref):
+        iid = it.get("item_id")
+        if not iid or iid in have:
+            return
+        m = miss.setdefault(iid, {"item_id": iid, "item_name": it.get("item_name"), "product_id": it.get("product_id"),
+                                  "product_name": it.get("product_name"), "slips": [], "orders": 0, "price_lists": 0})
+        m["product_id"] = m["product_id"] or it.get("product_id")
+        m["product_name"] = m["product_name"] or it.get("product_name")
+        if where == "slip" and len(m["slips"]) < 30:
+            m["slips"].append(ref)
+        elif where == "order":
+            m["orders"] += 1
+        elif where == "pl":
+            m["price_lists"] += 1
+    async for d in db.dispatches.find({}, {"_id": 0, "slip_no": 1, "items.item_id": 1, "items.item_name": 1, "items.product_name": 1}):
+        for it in d.get("items") or []:
+            add(it, "slip", d.get("slip_no"))
+    async for o in db.orders.find({}, {"_id": 0, "items": 1, "original_items": 1}):
+        for it in (o.get("items") or []) + (o.get("original_items") or []):
+            add(it, "order", None)
+    async for pi in db.price_list_items.find({}, {"_id": 0, "item_id": 1, "item_name": 1, "product_name": 1}):
+        add(pi, "pl", None)
+    return {k: v for k, v in miss.items() if v["slips"] or v["orders"]}
+
+
+@api_router.get("/products/missing-linked")
+async def missing_linked(user=Depends(require_action("add:products"))):
+    return {"items": list((await _missing_linked_items()).values())}
+
+
+class RestoreMissingIn(BaseModel):
+    item_ids: List[str]
+
+
+@api_router.post("/products/restore-missing")
+async def restore_missing(body: RestoreMissingIn, user=Depends(require_action("add:products"))):
+    """Bring back deleted SKUs (same id + name) that are still on slips/orders. Only after the user confirms in UI."""
+    miss = await _missing_linked_items()
+    restored, products_created = [], []
+    for iid in body.item_ids:
+        m = miss.get(iid)
+        if not m:
+            continue
+        same = await db.items.find_one({"name": m.get("item_name")}, {"_id": 0}) if m.get("item_name") else None
+        if same:
+            # Same-name item exists again: point old slips/orders to it instead of a duplicate.
+            for coll, fields in (("dispatches", ["items"]), ("orders", ["items", "original_items"])):
+                for f in fields:
+                    await db[coll].update_many({f"{f}.item_id": iid}, {"$set": {f"{f}.$[x].item_id": same["id"]}},
+                                               array_filters=[{"x.item_id": iid}])
+            restored.append(f"{m.get('item_name')} (linked to existing item)")
+            continue
+        prod = (await db.products.find_one({"id": m.get("product_id")}, {"_id": 0}) if m.get("product_id") else None) \
+            or (await db.products.find_one({"name": m.get("product_name")}, {"_id": 0}) if m.get("product_name") else None)
+        if not prod:
+            pname = m.get("product_name") or "Restored items"
+            prod = await db.products.find_one({"name": pname}, {"_id": 0})
+            if not prod:
+                prod = {"id": m.get("product_id") or str(uuid.uuid4()), "name": pname, "min_per_bag": 1, "max_per_bag": 1,
+                        "variants": [], "variant_field": None, "created_at": now_iso(), "restored": True}
+                await db.products.insert_one(dict(prod))
+                products_created.append(pname)
+        await db.items.insert_one({"id": iid, "name": m.get("item_name") or "Restored item", "category": prod["name"],
+                                   "product_id": prod["id"], "product_name": prod["name"],
+                                   "created_at": now_iso(), "restored": True})
+        restored.append(m.get("item_name"))
+    return {"ok": True, "restored": restored, "products_created": products_created}
+
+
 @api_router.delete("/products/{pid}")
 async def delete_product(pid: str, user=Depends(require_action("delete:products"))):
     prod = await db.products.find_one({"id": pid})
@@ -1769,9 +1883,9 @@ async def delete_item(iid: str, admin=Depends(require_action("delete:products"))
     existing = await db.items.find_one({"id": iid}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Item not found")
-    refs = await db.orders.count_documents({"items.item_id": iid})
-    if refs > 0:
-        raise HTTPException(status_code=400, detail=f"Cannot delete: {refs} order(s) reference this SKU")
+    links = await _item_links([iid])
+    if links["linked"]:
+        raise HTTPException(status_code=400, detail=f"Cannot delete: used on {len(links['dispatches'])} dispatch slip line(s) and {len(links['orders'])} order(s)")
     await db.items.delete_one({"id": iid})
     return {"ok": True, "deleted": iid}
 

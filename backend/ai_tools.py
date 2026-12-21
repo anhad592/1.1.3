@@ -1180,8 +1180,23 @@ async def tool_get_item_buyers(db, item_name: str, limit: int = 15) -> Dict[str,
         rows.append({"party": r["_id"], "times": r["times"], "total_qty": r["total_qty"],
                      "last_date": (r.get("last_date") or "")[:10],
                      "variants": ", ".join(v for v in r.get("variants") or [] if v) or "-"})
+    dpipe = [
+        {"$match": {"items.item_id": it["id"]}},
+        {"$unwind": "$items"},
+        {"$match": {"items.item_id": it["id"]}},
+        {"$sort": {"dispatched_at": -1}},
+        {"$group": {"_id": "$customer_name", "slips": {"$push": "$slip_no"}, "times": {"$sum": 1},
+                    "total_qty": {"$sum": "$items.quantity"}, "last_date": {"$max": "$dispatched_at"}}},
+        {"$sort": {"total_qty": -1}},
+        {"$limit": 50},
+    ]
+    dispatched = []
+    async for r in db.dispatches.aggregate(dpipe):
+        dispatched.append({"party": r["_id"], "times": r["times"], "total_qty": r["total_qty"],
+                           "last_date": str(r.get("last_date") or "")[:10], "slip_nos": r.get("slips")[:20]})
     notes = await db.ai_memory.find({"item_id": it["id"]}, {"_id": 0, "note": 1, "party_name": 1}).to_list(20)
-    return {"ok": True, "item": it.get("name"), "buyers": rows, "saved_notes": notes}
+    return {"ok": True, "item": it.get("name"), "ordered_by": rows, "dispatched_to": dispatched,
+            "dispatched_parties_count": len(dispatched), "saved_notes": notes}
 
 
 def _close_name(query: str, name: Optional[str]) -> bool:
@@ -1313,7 +1328,7 @@ TOOL_SPECS: List[Dict[str, Any]] = [
     },
     {
         "name": "get_item_buyers",
-        "description": "Which parties buy an item, how much, which type/variant — learned from orders.",
+        "description": "Which parties ordered AND which parties were DISPATCHED an item (from all dispatch slips / ledgers: party, slip numbers, qty, last date). Use for 'kisko dispatch hua / who got this item'.",
         "args": {"item_name": "string (required)", "limit": "integer (default 15)"},
         "is_write": False,
     },

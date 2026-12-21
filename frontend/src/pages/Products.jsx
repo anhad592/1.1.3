@@ -16,6 +16,8 @@ import {
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useConfirm } from "@/lib/useConfirm";
 import BomDialog from "@/components/BomDialog";
+import ProductLinksDialog from "@/components/ProductLinksDialog";
+import RestoreMissingBanner from "@/components/RestoreMissingBanner";
 
 function groupItemsByProduct(items) {
   return items.reduce((acc, it) => {
@@ -54,6 +56,7 @@ export default function Products() {
   const [bomFor, setBomFor] = useState(null);
   // Search query - filters both master products and their SKUs by name
   const [search, setSearch] = useState("");
+  const [links, setLinks] = useState(null);
   const { state: confirmState, confirm, close: closeConfirm } = useConfirm();
 
   const load = async () => {
@@ -184,6 +187,10 @@ export default function Products() {
   };
 
   const removeProduct = async (p) => {
+    try {
+      const { data } = await api.get(`/products/${p.id}/links`);
+      if (data.skus.length || data.linked) { setLinks(data); return; }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("common.failed")); return; }
     confirm({
       title: t("products.deleteProductTitle"),
       description: t("products.deleteConfirm", { name: p.name }),
@@ -262,6 +269,10 @@ export default function Products() {
   };
 
   const deleteSku = async (it) => {
+    try {
+      const { data } = await api.get(`/items/${it.id}/links`);
+      if (data.linked) { setLinks(data); return; }
+    } catch (e) { toast.error(e?.response?.data?.detail || t("common.failed")); return; }
     confirm({
       title: t("products.deleteSkuTitle"),
       description: t("products.deleteSkuConfirm", { name: it.name }),
@@ -317,6 +328,8 @@ export default function Products() {
           )}
         </div>
       </div>
+
+      {canAct("add:products") && <RestoreMissingBanner onRestored={load} />}
 
       <div className="bg-white border border-slate-200 rounded-sm overflow-hidden">
         {loading ? <div className="p-10 text-center text-slate-400">{t("common.loading")}</div> :
@@ -685,6 +698,7 @@ export default function Products() {
         onOpenChange={(o) => { if (!o) closeConfirm(); }}
         {...(confirmState || {})}
       />
+      <ProductLinksDialog data={links} onClose={() => setLinks(null)} />
       <BomDialog item={bomFor} open={!!bomFor} onClose={() => { setBomFor(null); load(); }} />
     </div>
   );
