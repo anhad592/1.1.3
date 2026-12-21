@@ -273,7 +273,7 @@ export default function Products() {
         body.product_code = editSkuCode.trim();
       }
       await api.patch(`/items/${editSku.id}`, body);
-      toast.success(t("products.success.skuRenamed"));
+      toast.success(body.name !== editSku.name ? t("products.success.skuRenamed") : "SKU updated");
       setEditSku(null);
       load();
     } catch (e) { toast.error(e?.response?.data?.detail || t("common.failed")); }
