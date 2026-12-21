@@ -667,6 +667,37 @@ async def _best_in_category(db, cat: str, texts: List[str], habits: Optional[Lis
     return None if tie else best
 
 
+_VARIANT_RE = re.compile(r"^(.*?)\s*\(([A-Z0-9]{1,2})\)\s*$", re.I)
+_WRITTEN_VARIANT_RE = re.compile(r"\(\s*([a-z0-9]{1,2})\s*\)|\btype\s*-?\s*([a-z])\b|\b([a-z])\s*-?\s*type\b|\s([a-z])\s*$", re.I)
+
+
+def _variant_split(name: str) -> tuple:
+    """'SIDE STAND SPLENDOR (B)' -> ('SIDE STAND SPLENDOR', 'B')."""
+    m = _VARIANT_RE.match((name or "").strip())
+    return (m.group(1).strip().upper(), m.group(2).upper()) if m else (None, None)
+
+
+async def party_variant_from_dispatches(db, customer_id: str, base: str) -> Optional[Dict[str, Any]]:
+    """Which (A)/(B)/(C) of an item family this party got on its latest
+    dispatch slip (falls back to its orders)."""
+    for coll, date_f in (("dispatches", "dispatched_at"), ("orders", "created_at")):
+        counts: Dict[str, int] = {}
+        latest = None
+        async for d in db[coll].find({"customer_id": customer_id, "items.item_name": {"$regex": "^" + re.escape(base) + r"\s*\(", "$options": "i"}},
+                                     {"_id": 0, "items": 1, "slip_no": 1, date_f: 1}).sort(date_f, -1).limit(300):
+            for it in d.get("items") or []:
+                b, v = _variant_split(it.get("item_name"))
+                if b == base and v:
+                    counts[v] = counts.get(v, 0) + 1
+                    if latest is None:
+                        latest = {"variant": v, "item_id": it.get("item_id"), "slip_no": d.get("slip_no"),
+                                  "date": str(d.get(date_f) or "")[:10], "source": coll}
+        if latest:
+            latest["counts"] = counts
+            return latest
+    return None
+
+
 async def resolve_order_rows(db, cust: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Resolve each requested row to a real item: explicit item_id → learned
     party alias → party's usual items from ALL past orders (incl. manual
@@ -751,6 +782,20 @@ async def resolve_order_rows(db, cust: Dict[str, Any], items: List[Dict[str, Any
                     kit_note = f"{'with' if want == 'kit' else 'without'} kit as per party history" \
                         if not (_NO_KIT_RE.search(written) or _has_kit(written)) else f"{'with' if want == 'kit' else 'without'} kit as written"
                     it, source = alt, "kit_history"
+        base, cur_v = _variant_split((it or {}).get("name"))
+        if it and base and source not in ("corrected", "kit_history") and cust.get("id") \
+                and not _WRITTEN_VARIANT_RE.search(written):
+            # A/B/C type not written: use what this party got on its last dispatch slip.
+            pv = await party_variant_from_dispatches(db, cust["id"], base)
+            if pv:
+                alt = it if pv["variant"] == cur_v else (
+                    (await db.items.find_one({"id": pv["item_id"]}, {"_id": 0}) if pv.get("item_id") else None)
+                    or await db.items.find_one({"name": {"$regex": "^" + re.escape(base) + r"\s*\(" + re.escape(pv["variant"]) + r"\)\s*$", "$options": "i"}}, {"_id": 0}))
+                if alt:
+                    where = f"last dispatch slip #{pv['slip_no']}" if pv["source"] == "dispatches" else "last order"
+                    hist = ", ".join(f"{k}: {v}x" for k, v in sorted(pv["counts"].items()))
+                    kit_note = f"({pv['variant']}) as per {where} {pv['date']} · history {hist}"
+                    it, source = alt, "dispatch_history"
         if bags > 0 and it:
             # "2 bag" → pieces using the product's bag size (max of its range)
             prod = await db.products.find_one({"id": it.get("product_id")}, {"_id": 0, "max_per_bag": 1, "min_per_bag": 1}) \
