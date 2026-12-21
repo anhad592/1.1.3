@@ -1502,7 +1502,7 @@ class AIRuleIn(BaseModel):
 
 @api_router.get("/ai-learning/rules")
 async def list_ai_rules(user=Depends(require_ai_learning)):
-    return await _main_db.ai_rules.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return await db.ai_rules.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
 
 
 @api_router.post("/ai-learning/rules")
@@ -1513,7 +1513,7 @@ async def create_ai_rule(body: AIRuleIn, user=Depends(require_ai_learning)):
     doc = {"id": str(uuid.uuid4()), "rule": rule[:2000], "about": (body.about or "").strip()[:120] or None,
            "active": True, "source": "manual", "created_by": user.get("name") or user.get("email"),
            "created_at": now_iso(), "updated_at": now_iso()}
-    await _main_db.ai_rules.insert_one(dict(doc))
+    await db.ai_rules.insert_one(dict(doc))
     return doc
 
 
@@ -1528,15 +1528,15 @@ async def update_ai_rule(rule_id: str, body: AIRuleIn, user=Depends(require_ai_l
         upd["about"] = body.about.strip()[:120] or None
     if body.active is not None:
         upd["active"] = body.active
-    r = await _main_db.ai_rules.update_one({"id": rule_id}, {"$set": upd})
+    r = await db.ai_rules.update_one({"id": rule_id}, {"$set": upd})
     if not r.matched_count:
         raise HTTPException(status_code=404, detail="Rule not found")
-    return await _main_db.ai_rules.find_one({"id": rule_id}, {"_id": 0})
+    return await db.ai_rules.find_one({"id": rule_id}, {"_id": 0})
 
 
 @api_router.delete("/ai-learning/rules/{rule_id}")
 async def delete_ai_rule(rule_id: str, user=Depends(require_ai_learning)):
-    r = await _main_db.ai_rules.delete_one({"id": rule_id})
+    r = await db.ai_rules.delete_one({"id": rule_id})
     if not r.deleted_count:
         raise HTTPException(status_code=404, detail="Rule not found")
     return {"ok": True}

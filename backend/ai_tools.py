@@ -1435,6 +1435,10 @@ async def execute_tool(
         return {"ok": False, "message": f"Unknown tool: {name}"}
     if not page_allowed(user or {}, name, args or {}):
         return {"ok": False, "message": "You don't have access to this section. Ask an admin to grant page access."}
+    if name == "save_rule":
+        u = user or {}
+        if u.get("role") != "admin" and "aiLearning" not in (u.get("permissions") or []):
+            return {"ok": False, "message": "Only users with AI Learning access can teach the AI standing rules. Ask an admin."}
     try:
         if name in _WRITE_PERMS:
             import server
