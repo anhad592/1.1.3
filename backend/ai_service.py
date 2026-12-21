@@ -405,6 +405,8 @@ Return STRICT JSON matching one of these shapes — no prose, no markdown, no co
 
 Rules:
 - Only pick a tool if the user is clearly asking for factory data or an operation. Otherwise use "reply" and give a full, well-explained answer (no word limit for general questions).
+- STANDING RULES: if a "STANDING RULES" list is shown above, check it BEFORE every tool call, order, write or reply and act exactly as it says (it overrides defaults). If a rule needs info you don't have (e.g. ask rate first), ask the user before acting.
+- TEACHING: when the user teaches you a general instruction / rule / way of working (any language: "hamesha…", "kabhi mat…", "yaad rakhna…", "always…", "never…", "from now on…"), call save_rule with the instruction. Use save_memory only for a plain fact about one party or item.
 - LEARNING: whenever the user TELLS you a fact, preference, rule or instruction worth remembering (about a party, an item, rates, types/variants, delivery habits, anything), call save_memory with a clear note and the party_name / item_name it belongs to.
 - Use the "Things you have learned" list above as your memory; use get_party_history to learn from past orders (what a party takes, which type, how much). For "same as last time" / "usual order", call get_party_history first.
 - FULL CONTROL: you can run every module (orders edit/cancel/status, dispatch, payments, purchases, supplier/vendor ledger, sale/purchase returns, customers, items, products, raw materials, price lists, vendor price lists, estimates, transport, reports) via call_api. You work in STEPS: call GET endpoints to find ids/data first; you will see each result under "Results so far" and can then call the next tool. Use real ids from results — never invent ids. When you have what you need, return action "reply" with the final, well-formatted answer.
@@ -434,7 +436,7 @@ Rules:
 - If the tool result has `ok: false`, empathically say what went wrong and how the user can fix it (e.g. try a different party name).
 - Never invent data that isn't in the tool result.
 - Keep it concise unless the user asked for detail; for party history give the useful patterns (top items, usual qty, usual type, last rate/date).
-- After save_memory, confirm in one short line what you will remember."""
+- After save_memory or save_rule, confirm in one short line what you will remember / follow."""
 
 
 IMAGE_HINT = (
@@ -498,6 +500,9 @@ async def _planner(user_text: str, history: List[Dict[str, Any]],
         raise RuntimeError("GEMINI_API_KEY not configured")
     mem_lines = await _tools.recent_memory_lines(db) if db is not None else []
     memory = ("Things you have learned (saved memory, newest first):\n" + "\n".join(mem_lines)) if mem_lines else "Things you have learned: (nothing saved yet)"
+    rules = await _tools.rule_lines(db) if db is not None else []
+    if rules:
+        memory = _rules_block(rules) + "\n\n" + memory
     sys_prompt = PLANNER_SYSTEM.format(tool_specs=_tool_specs_prompt(), memory=memory)
     chat = LlmChat(
         api_key=api_key,
@@ -534,16 +539,22 @@ async def _planner(user_text: str, history: List[Dict[str, Any]],
         return {"action": "reply", "text": raw}
 
 
+def _rules_block(rules: List[str]) -> str:
+    return ("STANDING RULES taught by the owner — ALWAYS follow these before doing or saying anything "
+            "(they apply to every order, dispatch, edit and reply):\n" + "\n".join(rules))
+
+
 async def _responder_stream(
-    user_text: str, tool_name: str, tool_result: Dict[str, Any]
+    user_text: str, tool_name: str, tool_result: Dict[str, Any], db=None
 ) -> AsyncIterator[Any]:
     api_key = os.environ.get(API_KEY_ENV)
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not configured")
+    rules = await _tools.rule_lines(db) if db is not None else []
     chat = LlmChat(
         api_key=api_key,
         session_id=f"resp-{uuid.uuid4()}",
-        system_message=RESPONDER_SYSTEM,
+        system_message=RESPONDER_SYSTEM + ("\n\n" + _rules_block(rules) if rules else ""),
     ).with_model(CHAT_PROVIDER, SUMMARY_MODEL)
     prompt = (
         f"User asked: {user_text}\n\n"
@@ -685,7 +696,7 @@ async def agent_stream(
         # Stream natural language reply
         collected: List[str] = []
         try:
-            async for event in _responder_stream(confirm_msg, tool, result):
+            async for event in _responder_stream(confirm_msg, tool, result, db=db):
                 if isinstance(event, TextDelta):
                     collected.append(event.content)
                     yield {"type": "reply_delta", "text": event.content}
@@ -786,7 +797,7 @@ async def agent_stream(
     last = scratch[-1] if scratch else {"tool": "-", "result": {}}
     collected: List[str] = []
     try:
-        async for event in _responder_stream(user_text, last["tool"], {"steps": scratch}):
+        async for event in _responder_stream(user_text, last["tool"], {"steps": scratch}, db=db):
             if isinstance(event, TextDelta):
                 collected.append(event.content)
                 yield {"type": "reply_delta", "text": event.content}

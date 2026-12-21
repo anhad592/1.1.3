@@ -1172,6 +1172,22 @@ async def tool_recall_memory(db, query: Optional[str] = None, party_name: Option
     return {"ok": True, "count": len(rows), "notes": rows}
 
 
+async def tool_save_rule(db, rule: str, about: Optional[str] = None) -> Dict[str, Any]:
+    """Save a standing instruction the AI must follow before every action."""
+    rule = (rule or "").strip()
+    if not rule:
+        return {"ok": False, "message": "Nothing to save."}
+    doc = {"id": str(uuid.uuid4()), "rule": rule[:2000], "about": (about or "").strip()[:120] or None,
+           "active": True, "source": "chat", "created_at": _now_iso(), "updated_at": _now_iso()}
+    await db.ai_rules.insert_one(dict(doc))
+    return {"ok": True, "saved": doc, "message": "Saved as a standing rule — I will follow it from now on."}
+
+
+async def rule_lines(db, limit: int = 200) -> List[str]:
+    rows = await db.ai_rules.find({"active": {"$ne": False}}, {"_id": 0}).sort("created_at", 1).to_list(limit)
+    return [f"{i}. [{r.get('about') or 'general'}] {r.get('rule')}" for i, r in enumerate(rows, 1)]
+
+
 async def recent_memory_lines(db, limit: int = 60) -> List[str]:
     rows = await db.ai_memory.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
     out = []
@@ -1248,6 +1264,12 @@ TOOL_SPECS: List[Dict[str, Any]] = [
         "is_write": False,
     },
     {
+        "name": "save_rule",
+        "description": "Save a STANDING RULE / instruction the user teaches you (any language) that you must follow every time before acting — e.g. 'never create an order without asking the rate', 'always reply in Hindi', 'for party X always use Type B'. Use when the user says remember/always/never/hamesha/kabhi mat/yaad rakhna/samjho. Saves immediately, no confirmation.",
+        "args": {"rule": "string (required, the instruction in clear words, keep the user's meaning)", "about": "string (optional short topic: party / item / orders / dispatch / general…)"},
+        "is_write": False,
+    },
+    {
         "name": "recall_memory",
         "description": "Search notes the user told you earlier (by text and/or party).",
         "args": {"query": "string (optional)", "party_name": "string (optional)", "limit": "integer (default 30)"},
@@ -1318,6 +1340,7 @@ _TOOL_FUNCS: Dict[str, Callable] = {
     "get_party_history": tool_get_party_history,
     "get_item_buyers": tool_get_item_buyers,
     "save_memory": tool_save_memory,
+    "save_rule": tool_save_rule,
     "recall_memory": tool_recall_memory,
     "add_customer": tool_add_customer,
     "mark_dispatch_delivered": tool_mark_dispatch_delivered,

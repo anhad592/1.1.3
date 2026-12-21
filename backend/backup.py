@@ -59,7 +59,7 @@ SENSITIVE_FIELDS = {
     "users": ("password",),
     "login_attestations": ("photo_b64", "latitude", "longitude", "accuracy_meters"),
 }
-AI_LEARNING_COLLECTIONS = ("ai_memory", "ai_item_aliases", "ai_chat_sessions", "ai_chat_messages")
+AI_LEARNING_COLLECTIONS = ("ai_memory", "ai_rules", "ai_item_aliases", "ai_chat_sessions", "ai_chat_messages")
 
 # Module-level scheduler handle (created on FastAPI startup).
 _scheduler: Optional[AsyncIOScheduler] = None

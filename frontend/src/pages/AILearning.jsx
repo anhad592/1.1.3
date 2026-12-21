@@ -14,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import TeachAI from "@/components/TeachAI";
 import { Brain, Pencil, Trash2, Search, RefreshCcw, StickyNote, ArrowRight } from "lucide-react";
 
 function errMsg(e, fallback) {
@@ -488,6 +489,8 @@ export default function AILearning() {
           </span>
         </div>
       </div>
+
+      <TeachAI />
 
       <PartyHabits />
 
