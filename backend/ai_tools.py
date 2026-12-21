@@ -668,7 +668,7 @@ async def _best_in_category(db, cat: str, texts: List[str], habits: Optional[Lis
 
 
 _VARIANT_RE = re.compile(r"^(.*?)\s*\(([A-Z0-9]{1,2})\)\s*$", re.I)
-_WRITTEN_VARIANT_RE = re.compile(r"\(\s*([a-z0-9]{1,2})\s*\)|\btype\s*-?\s*([a-z])\b|\b([a-z])\s*-?\s*type\b|\s([a-z])\s*$", re.I)
+_WRITTEN_VARIANT_RE = re.compile(r"\(\s*([a-z0-9]{1,2})\s*\)|\btype\s*-?\s*([a-z])\b|\b([a-z])\s*-?\s*type\b|\s([a-d])\s*$", re.I)
 
 
 def _variant_split(name: str) -> tuple:
@@ -1140,10 +1140,25 @@ async def tool_get_party_history(db, party_name: str, limit: int = 25) -> Dict[s
     rows = sorted(agg.values(), key=lambda r: (-r["times"], -r["total_qty"]))[: max(1, int(limit or 25))]
     for r in rows:
         r["variants"] = ", ".join(f"{k} ({v}x)" for k, v in sorted(r["variants"].items(), key=lambda kv: -kv[1])) or "-"
+    disp: Dict[str, Dict[str, Any]] = {}
+    n_disp = 0
+    async for d in db.dispatches.find({"customer_id": cust["id"]}, {"_id": 0, "items": 1, "slip_no": 1, "dispatched_at": 1}).sort("dispatched_at", -1).limit(300):
+        n_disp += 1
+        for it in d.get("items") or []:
+            key = it.get("item_name") or "?"
+            a = disp.get(key)
+            if not a:
+                a = disp[key] = {"item": key, "times": 0, "total_qty": 0, "last_slip": d.get("slip_no"),
+                                 "last_date": str(d.get("dispatched_at") or "")[:10], "last_qty": int(it.get("quantity") or 0)}
+            a["times"] += 1
+            a["total_qty"] += int(it.get("quantity") or 0)
+    disp_rows = sorted(disp.values(), key=lambda r: r["last_date"], reverse=True)[:60]
     notes = await db.ai_memory.find({"customer_id": cust["id"]}, {"_id": 0, "note": 1, "item_name": 1, "created_at": 1}).sort("created_at", -1).to_list(30)
     aliases = await db.ai_item_aliases.find({"customer_id": cust["id"]}, {"_id": 0, "written_as": 1, "item_name": 1, "count": 1}).sort("count", -1).to_list(40)
     return {"ok": True, "party": cust.get("name"), "orders_count": n_orders, "learned_item_names": aliases, "distinct_items": len(agg),
-            "preferences": cust.get("preferences") or {}, "items": rows, "saved_notes": notes}
+            "preferences": cust.get("preferences") or {}, "items": rows, "saved_notes": notes,
+            "dispatches_count": n_disp, "dispatched_items_newest_first": disp_rows,
+            "note": "Item types (A)/(B)/(C) and kit/without-kit are auto-picked by create_order from the party's latest dispatch slip — just call create_order."}
 
 
 async def tool_get_item_buyers(db, item_name: str, limit: int = 15) -> Dict[str, Any]:
