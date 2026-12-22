@@ -4781,11 +4781,11 @@ async def export_price_list(plid: str, user=Depends(get_current_user)):
     wb = Workbook()
     ws = wb.active
     ws.title = "Prices"
-    ws.append(["Item Name", "Product Code", "Price (Rs)"])
+    ws.append(["Product Code", "Item Name", "Price (Rs)"])
     for it in items:
-        ws.append([it["name"], it.get("product_code") or "", price_map.get(it["id"], 0.0)])
-    ws.column_dimensions["A"].width = 50
-    ws.column_dimensions["B"].width = 18
+        ws.append([it.get("product_code") or "", it["name"], price_map.get(it["id"], 0.0)])
+    ws.column_dimensions["A"].width = 18
+    ws.column_dimensions["B"].width = 50
     ws.column_dimensions["C"].width = 15
     buf = io.BytesIO()
     wb.save(buf)

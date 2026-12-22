@@ -21,7 +21,7 @@ import { useConfirm } from "@/lib/useConfirm";
  *
  *  - Browse / create / rename / delete price lists.
  *  - Drill into a price list → manage per-item prices + per-category discounts.
- *  - Excel template upload (Item Name | Price) and download.
+ *  - Excel template upload (Product Code | Item Name | Price) and download.
  */
 export default function PriceLists() {
   const { isAdmin, can, canAct } = useAuth();
