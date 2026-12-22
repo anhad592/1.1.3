@@ -9,3 +9,4 @@
 - 2026-12-22: Products tab SKU rows: green when product_code filled, red when missing.
 - 2026-12-23: Price list Excel export columns: Product Code | Item Name | Price (Rs). Import reads headers (old 2-col still works), saves prices + product codes (uppercase, unique; conflicts reported in toast, price still saved; blank code = unchanged).
 - 2026-12-23: Dispatch slips (SlipPreviewDialog + print + PDF share) show [product_code] before item name, codes looked up live via GET /items/codes. Tested iteration_5.
+- 2026-12-23: Code search — Dispatch Ledger "Find by product code" (GET /items/by-code/{code}/usage: parties, slips, open orders; slip chips open slip). Orders search matches exact product code. AI resolves items by product code (source "code", skips type/kit/category overrides). Vendor Ledger edit purchase dialog: Delete slip button (reverses raw-material stock). Not run through testing agent (user asked).

@@ -564,6 +564,7 @@ export default function VendorLedger() {
 function EditPurchaseDialog({ open, purchase, onClose, onSaved }) {
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [vendorPrices, setVendorPrices] = useState({});
   const [rawMaterials, setRawMaterials] = useState([]);
 
@@ -649,7 +650,6 @@ function EditPurchaseDialog({ open, purchase, onClose, onSaved }) {
     return s + (q > 0 ? q * r : 0);
   }, 0);
 
-  const [deleting, setDeleting] = useState(false);
   const remove = async () => {
     const label = form.bill_number ? `bill ${form.bill_number}` : "this purchase slip";
     if (!window.confirm(`Delete ${label}? Its raw-material stock will be reversed. This cannot be undone.`)) return;
