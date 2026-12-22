@@ -58,6 +58,8 @@ export default function DailyReport() {
   const [mode, setMode] = useState("single"); // "single" | "range"
   const [endDate, setEndDate] = useState(todayYmd());
   const [data, setData] = useState(null);
+  const [codes, setCodes] = useState({});
+  useEffect(() => { api.get("/items/codes").then(({ data: c }) => setCodes(c || {})).catch(() => {}); }, []);
   const [loading, setLoading] = useState(false);
   const [collapsed, setCollapsed] = useState({});
 
@@ -985,7 +987,12 @@ body { padding: 12mm; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI"
                             className="border-b border-slate-100 last:border-0"
                           >
                             <td className="px-4 py-2">
-                              <div className="font-bold text-slate-900 break-words">{l.item_name}</div>
+                              <div className="font-bold text-slate-900 break-words">
+                                {codes[l.item_id] && (
+                                  <span className="font-mono-num text-green-800 mr-1.5" data-testid={`report-line-code-${g.customer_id}-${i}`}>[{codes[l.item_id]}]</span>
+                                )}
+                                {l.item_name}
+                              </div>
                               {l.variant && (
                                 <div className="text-[10px] text-slate-500 uppercase">{l.variant}</div>
                               )}

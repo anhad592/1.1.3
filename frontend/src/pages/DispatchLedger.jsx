@@ -247,6 +247,8 @@ export default function DispatchLedger() {
   // Global slip-number lookup (works across all customers).
   // Mirrors invoice-search behaviour: type the slip # → jump straight to it.
   const [slipQuery, setSlipQuery] = useState("");
+  const [codes, setCodes] = useState({});
+  useEffect(() => { api.get("/items/codes").then(({ data }) => setCodes(data || {})).catch(() => {}); }, []);
   const [slipBusy, setSlipBusy] = useState(false);
   const [slipCustomer, setSlipCustomer] = useState(null);
 
@@ -1138,6 +1140,16 @@ export default function DispatchLedger() {
                                    data-testid={`particulars-sale-${r.id}`}>
                                 {t("ledger.txTypeDispatch")}
                               </div>
+                              {(r.raw.items || []).length > 0 && (
+                                <div className="text-[11px] text-slate-600 mt-1 leading-snug" data-testid={`ledger-row-items-${r.id}`}>
+                                  {(r.raw.items || []).map((it, k) => (
+                                    <span key={k} className="inline-block mr-2">
+                                      <span className="font-mono-num font-bold text-green-800">{codes[it.item_id] || it.item_name}</span>
+                                      <span className="text-slate-500"> ×{Number(it.quantity || 0)}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                               {isIncompleteDispatch && (
                                 <div className="text-[10px] font-bold uppercase tracking-wider text-red-800 mt-1"
                                      data-testid={`missing-fields-${r.id}`}>
