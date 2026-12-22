@@ -12,3 +12,4 @@
 - 2026-12-23: Code search — Dispatch Ledger "Find by product code" (GET /items/by-code/{code}/usage: parties, slips, open orders; slip chips open slip). Orders search matches exact product code. AI resolves items by product code (source "code", skips type/kit/category overrides). Vendor Ledger edit purchase dialog: Delete slip button (reverses raw-material stock). Not run through testing agent (user asked).
 - 2026-12-23: Item codes shown in Daily Report lines ([CODE] name) and under each Dispatch row in Dispatch Ledger (CODE xqty). Orders search = customer name only. Not run through testing agent (user asked).
 - 2026-12-23: Dispatch Ledger + Vendor Ledger accounting period default From = 2026-04-01, To = today (slip lookup too).
+- 2026-12-23: Customer ledger print/PDF (email/WhatsApp) shows item codes x qty under each sale row (via notes). Daily report print already has codes.

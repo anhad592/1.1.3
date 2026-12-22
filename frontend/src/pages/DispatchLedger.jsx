@@ -1670,7 +1670,12 @@ export default function DispatchLedger() {
           debit: r.debit,
           credit: r.credit,
           balance: r.balance,
-          notes: r.raw?.notes || "",
+          notes: [
+            r.kind === "dispatch" && (r.raw?.items || []).length
+              ? (r.raw.items || []).map((it) => `${codes[it.item_id] || it.item_name} ×${Number(it.quantity || 0)}`).join(", ")
+              : "",
+            r.raw?.notes || "",
+          ].filter(Boolean).join(" · "),
         }))}
       />
 
