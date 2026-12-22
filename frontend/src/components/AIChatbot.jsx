@@ -32,6 +32,7 @@ const SOURCE_LABEL = {
   party_habit: "party's usual item",
   kit_history: "kit as per party",
   dispatch_history: "type as per last dispatch",
+  code: "by product code",
   category_match: "matched by part type",
   ai_match: "AI guess",
   chosen: "AI guess",

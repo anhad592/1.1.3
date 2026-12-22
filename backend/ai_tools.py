@@ -184,6 +184,18 @@ async def _list_customer_matches(db, query: str, limit: int = 6) -> List[Dict[st
     return docs[: int(limit)]
 
 
+_CODE_TOKEN_RE = re.compile(r"[A-Za-z]{1,6}-?\d{1,5}[A-Za-z]?")
+
+
+async def _item_by_code(db, text: str) -> Optional[Dict[str, Any]]:
+    """Find a SKU by its product code written anywhere in the text (e.g. 'JKSS22 50 pcs')."""
+    toks = {m.upper() for m in _CODE_TOKEN_RE.findall(text or "")}
+    toks |= {x.replace("-", "") for x in toks}
+    if not toks:
+        return None
+    return await db.items.find_one({"product_code": {"$in": list(toks)}}, {"_id": 0})
+
+
 async def _fuzzy_find_item(db, query: str) -> Optional[Dict[str, Any]]:
     """Typo-tolerant item lookup. Mirrors _fuzzy_find_customer."""
     if not query:
@@ -191,6 +203,9 @@ async def _fuzzy_find_item(db, query: str) -> Optional[Dict[str, Any]]:
     q = query.strip()
     if not q:
         return None
+    by_code = await _item_by_code(db, q)
+    if by_code:
+        return by_code
     doc = await db.items.find_one(
         {"name": {"$regex": f"^{re.escape(q)}$", "$options": "i"}}, {"_id": 0}
     )
@@ -720,6 +735,9 @@ async def resolve_order_rows(db, cust: Dict[str, Any], items: List[Dict[str, Any
         if row.get("item_id"):
             it = await db.items.find_one({"id": row["item_id"]}, {"_id": 0})
             source = "corrected" if row.get("corrected") else "chosen"
+        if not it:
+            it = await _item_by_code(db, f"{written} {nm}")
+            source = "code" if it else source
         al = None
         if not it:
             al = await _alias_lookup(db, cust.get("id"), written)
@@ -755,7 +773,7 @@ async def resolve_order_rows(db, cust: Dict[str, Any], items: List[Dict[str, Any
             source = "ai_match" if it else source
         # Category check: "SIDE STAND …" must never become a CENTER STAND item.
         cat = item_category(written) or item_category(nm)
-        if cat and source not in ("corrected", "learned_party") and \
+        if cat and source not in ("corrected", "learned_party", "code") and \
                 (not it or not _same_category(cat, item_category(it.get("name")))):
             if habits is None and cust.get("id"):
                 habits = await party_item_habits(db, cust["id"])
@@ -765,7 +783,7 @@ async def resolve_order_rows(db, cust: Dict[str, Any], items: List[Dict[str, Any
             elif it:
                 it, source = None, "unresolved"  # better to ask than to send the wrong part
         kit_note = None
-        if it and source not in ("corrected", "learned_party") and _is_center_stand(it.get("name")):
+        if it and source not in ("corrected", "learned_party", "code") and _is_center_stand(it.get("name")):
             # Centre stands come with or without kit: follow what was written,
             # else what this party has been dispatched before.
             if _NO_KIT_RE.search(written):
@@ -783,7 +801,7 @@ async def resolve_order_rows(db, cust: Dict[str, Any], items: List[Dict[str, Any
                         if not (_NO_KIT_RE.search(written) or _has_kit(written)) else f"{'with' if want == 'kit' else 'without'} kit as written"
                     it, source = alt, "kit_history"
         base, cur_v = _variant_split((it or {}).get("name"))
-        if it and base and source not in ("corrected", "kit_history") and cust.get("id") \
+        if it and base and source not in ("corrected", "kit_history", "code") and cust.get("id") \
                 and not _WRITTEN_VARIANT_RE.search(written):
             # A/B/C type not written: use what this party got on its last dispatch slip.
             pv = await party_variant_from_dispatches(db, cust["id"], base)
