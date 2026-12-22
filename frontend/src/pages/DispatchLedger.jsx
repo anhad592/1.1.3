@@ -855,9 +855,6 @@ export default function DispatchLedger() {
         >
           {slipBusy ? "Searching…" : "Find slip"}
         </Button>
-        <span className="text-[11px] text-slate-500">
-          Each dispatch is assigned a unique sequential slip number — works across every party.
-        </span>
       </div>
 
       <CodeUsageSearch onOpenSlip={(n) => lookupSlip(String(n))} />
