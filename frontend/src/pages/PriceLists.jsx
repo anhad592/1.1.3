@@ -338,9 +338,12 @@ export default function PriceLists() {
       const { data } = await api.post(`/price-lists/${active.id}/import`, fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      toast.success(`Updated ${data.updated} item price(s)${data.unknown_count ? ` — ${data.unknown_count} row(s) skipped` : ""}`);
+      toast.success(`Updated ${data.updated} item price(s) · ${data.codes_updated || 0} product code(s) saved`);
       if (data.unknown && data.unknown.length) {
-        console.warn("Unmatched rows:", data.unknown);
+        toast.warning(`${data.unknown_count} row(s) need attention`, {
+          description: data.unknown.slice(0, 6).map((u) => `${u.item_name}: ${u.reason}`).join("\n"),
+          duration: 15000,
+        });
       }
       loadDetail(active.id);
     } catch (e) {

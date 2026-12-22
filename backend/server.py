@@ -4781,11 +4781,12 @@ async def export_price_list(plid: str, user=Depends(get_current_user)):
     wb = Workbook()
     ws = wb.active
     ws.title = "Prices"
-    ws.append(["Item Name", "Price (Rs)"])
+    ws.append(["Item Name", "Product Code", "Price (Rs)"])
     for it in items:
-        ws.append([it["name"], price_map.get(it["id"], 0.0)])
+        ws.append([it["name"], it.get("product_code") or "", price_map.get(it["id"], 0.0)])
     ws.column_dimensions["A"].width = 50
-    ws.column_dimensions["B"].width = 15
+    ws.column_dimensions["B"].width = 18
+    ws.column_dimensions["C"].width = 15
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
@@ -4817,46 +4818,58 @@ async def import_price_list(plid: str, file: UploadFile = File(...), admin=Depen
     items = await db.items.find({}, {"_id": 0}).to_list(5000)
     by_lower = {it["name"].strip().lower(): it for it in items}
     item_names = [it["name"] for it in items]
+    code_owner = {(it.get("product_code") or "").upper(): it["id"] for it in items if it.get("product_code")}
     updated = 0
+    codes_updated = 0
     unknown: List[Dict[str, Any]] = []
-    rows_iter = ws.iter_rows(values_only=True)
-    first_row = next(rows_iter, None)
-    # Detect header — if first cell is non-numeric and looks like "Item Name"-ish, skip it
-    def is_header(r):
-        if not r or len(r) < 2:
-            return False
-        b = r[1]
-        if isinstance(b, (int, float)):
-            return False
-        return True
-    if first_row and not is_header(first_row):
-        # Treat first row as data
-        rows_to_process = [first_row]
-    else:
-        rows_to_process = []
-    rows_to_process.extend(rows_iter)
-    for r in rows_to_process:
-        if not r or r[0] is None:
+    rows = [r for r in ws.iter_rows(values_only=True)]
+    # Columns: new format Item Name | Product Code | Price, old format Item Name | Price.
+    name_i, code_i, price_i = 0, None, 1
+    if rows and rows[0] and not isinstance(rows[0][1] if len(rows[0]) > 1 else None, (int, float)):
+        hdr = [str(c or "").strip().lower() for c in rows[0]]
+        for i, h in enumerate(hdr):
+            if "code" in h:
+                code_i = i
+            elif "price" in h or "rate" in h:
+                price_i = i
+            elif "item" in h or "name" in h:
+                name_i = i
+        rows = rows[1:]
+    for r in rows:
+        if not r or len(r) <= name_i or r[name_i] is None:
             continue
-        name = str(r[0]).strip()
+        name = str(r[name_i]).strip()
         if not name:
             continue
-        price_raw = r[1] if len(r) > 1 else None
+        price_raw = r[price_i] if len(r) > price_i else None
         try:
             price = float(price_raw) if price_raw is not None and str(price_raw).strip() != "" else 0.0
         except Exception:
             unknown.append({"item_name": name, "reason": f"invalid price '{price_raw}'"})
             continue
-        # Match item by exact lowercase first
         match = by_lower.get(name.lower())
         if not match:
-            # fuzzy fallback
             best = rf_process.extractOne(name, item_names, scorer=fuzz.WRatio, processor=rf_utils.default_process)
             if best and best[1] >= 85:
                 match = next((it for it in items if it["name"] == best[0]), None)
         if not match:
             unknown.append({"item_name": name, "reason": "no matching SKU"})
             continue
+        code = str(r[code_i]).strip().upper() if code_i is not None and len(r) > code_i and r[code_i] is not None else ""
+        if code.endswith(".0") and code[:-2].isdigit():
+            code = code[:-2]
+        if code and code != (match.get("product_code") or "").upper():
+            owner = code_owner.get(code)
+            if owner and owner != match["id"]:
+                other = next((it["name"] for it in items if it["id"] == owner), "another SKU")
+                unknown.append({"item_name": name, "reason": f"product code {code} already used by {other} (price saved, code skipped)"})
+            else:
+                if match.get("product_code"):
+                    code_owner.pop(match["product_code"].upper(), None)
+                await db.items.update_one({"id": match["id"]}, {"$set": {"product_code": code}})
+                match["product_code"] = code
+                code_owner[code] = match["id"]
+                codes_updated += 1
         await db.price_list_items.update_one(
             {"price_list_id": plid, "item_id": match["id"]},
             {"$set": {
@@ -4871,7 +4884,7 @@ async def import_price_list(plid: str, file: UploadFile = File(...), admin=Depen
         )
         updated += 1
     await db.price_lists.update_one({"id": plid}, {"$set": {"updated_at": now_iso()}})
-    return {"updated": updated, "unknown_count": len(unknown), "unknown": unknown[:50]}
+    return {"updated": updated, "codes_updated": codes_updated, "unknown_count": len(unknown), "unknown": unknown[:50]}
 
 
 # ======================== Daily Dispatch Report ========================
