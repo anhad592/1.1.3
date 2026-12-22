@@ -23,6 +23,7 @@ import IstBadge from "@/components/IstBadge";
 import LedgerPrintDialog from "@/components/LedgerPrintDialog";
 import SlipPreviewDialog from "@/components/SlipPreviewDialog";
 import ItemSearchInput from "@/components/ItemSearchInput";
+import CodeUsageSearch from "@/components/CodeUsageSearch";
 import { todayIso as _todayIso, isoDaysAgo as _isoDaysAgo } from "@/lib/dates";
 
 const fmtINR = (v) => Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -373,8 +374,8 @@ export default function DispatchLedger() {
   // sequential `slip_no` (assigned at dispatch time, like an invoice
   // number). Auto-applies the slip's customer + date so the customer
   // ledger loads in the background, then opens the slip preview.
-  const lookupSlip = async () => {
-    const raw = String(slipQuery || "").trim().replace(/^#/, "");
+  const lookupSlip = async (slipArg) => {
+    const raw = String(slipArg ?? slipQuery ?? "").trim().replace(/^#/, "");
     const n = parseInt(raw, 10);
     if (!Number.isFinite(n) || n <= 0) {
       toast.error("Enter a valid slip number");
@@ -846,7 +847,7 @@ export default function DispatchLedger() {
         </div>
         <Button
           type="button"
-          onClick={lookupSlip}
+          onClick={() => lookupSlip()}
           disabled={slipBusy || !slipQuery}
           data-testid="ledger-slip-search-btn"
           className="bg-[#E65100] hover:bg-[#CC4800] text-white rounded-sm h-9 font-bold disabled:opacity-50"
@@ -857,6 +858,8 @@ export default function DispatchLedger() {
           Each dispatch is assigned a unique sequential slip number — works across every party.
         </span>
       </div>
+
+      <CodeUsageSearch onOpenSlip={(n) => lookupSlip(String(n))} />
 
       {/* Picker card (pre-apply) OR applied-filter summary bar (post-apply) */}
       {partyApplied ? (

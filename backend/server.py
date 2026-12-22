@@ -1659,6 +1659,27 @@ async def item_codes(user=Depends(get_current_user)):
     return {r["id"]: r["product_code"] for r in rows}
 
 
+@api_router.get("/items/by-code/{code}/usage")
+async def item_usage_by_code(code: str, user=Depends(get_current_user)):
+    """Every party that got / ordered the SKU with this product code."""
+    c = code.strip()
+    it = await db.items.find_one({"product_code": {"$regex": f"^{re.escape(c)}$", "$options": "i"}}, {"_id": 0, "id": 1, "name": 1, "product_code": 1})
+    if not it:
+        raise HTTPException(status_code=404, detail=f"No SKU has product code {c.upper()}")
+    parties: Dict[str, Dict[str, Any]] = {}
+    async for d in db.dispatches.find({"items.item_id": it["id"]}, {"_id": 0, "id": 1, "slip_no": 1, "customer_id": 1, "customer_name": 1, "dispatched_at": 1, "items.item_id": 1, "items.quantity": 1}).sort("dispatched_at", -1):
+        qty = sum(float(x.get("quantity") or 0) for x in d.get("items") or [] if x.get("item_id") == it["id"])
+        p = parties.setdefault(d.get("customer_id") or d.get("customer_name"), {"customer_id": d.get("customer_id"), "party": d.get("customer_name"), "total_qty": 0, "slips": []})
+        p["total_qty"] += qty
+        p["slips"].append({"slip_no": d.get("slip_no"), "date": str(d.get("dispatched_at") or "")[:10], "quantity": qty})
+    pending = []
+    async for o in db.orders.find({"items.item_id": it["id"], "status": "Pending"}, {"_id": 0, "id": 1, "customer_name": 1, "status": 1, "created_at": 1, "items.item_id": 1, "items.quantity": 1}).sort("created_at", -1):
+        qty = sum(float(x.get("quantity") or 0) for x in o.get("items") or [] if x.get("item_id") == it["id"])
+        pending.append({"order_id": o["id"], "party": o.get("customer_name"), "status": o.get("status"), "date": str(o.get("created_at") or "")[:10], "quantity": qty})
+    rows = sorted(parties.values(), key=lambda r: r["total_qty"], reverse=True)
+    return {"item": it, "parties": rows, "slip_count": sum(len(r["slips"]) for r in rows), "open_orders": pending}
+
+
 @api_router.get("/items/{iid}/links")
 async def item_links(iid: str, user=Depends(get_current_user)):
     it = await db.items.find_one({"id": iid}, {"_id": 0, "id": 1, "name": 1})

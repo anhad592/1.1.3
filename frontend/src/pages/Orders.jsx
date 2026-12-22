@@ -66,6 +66,8 @@ export default function Orders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState(searchParams.get("q") || "");
+  const [codes, setCodes] = useState({});
+  useEffect(() => { api.get("/items/codes").then(({ data }) => setCodes(data || {})).catch(() => {}); }, []);
   const [filter, setFilter] = useState(searchParams.get("status") || "all");
   const [editTarget, setEditTarget] = useState(null);
   const location = useLocation();
@@ -147,6 +149,7 @@ export default function Orders() {
     return (o.customer_name || "").toLowerCase().includes(s) ||
            (o.customer_address || "").toLowerCase().includes(s) ||
            o.items?.some((it) =>
+             (codes[it.item_id] || "").toLowerCase() === s ||
              (it.item_name || "").toLowerCase().includes(s) ||
              (it.product_name || "").toLowerCase().includes(s)
            );
