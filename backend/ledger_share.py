@@ -8,6 +8,7 @@ with env vars META_WHATSAPP_TOKEN, META_PHONE_NUMBER_ID, META_GRAPH_VERSION.
 from __future__ import annotations
 
 import asyncio
+import html
 import io
 import logging
 import os
@@ -996,7 +997,9 @@ def render_slip_pdf(payload: Dict[str, Any]) -> bytes:
         unit = float(it.get("unit_price") or 0)
         net = float(it.get("net_unit_price") or unit)
         line = float(it.get("line_value") or (net * qty))
-        item_cell = [Paragraph(str(it.get("item_name") or "—"), tbl_desc)]
+        _code = str(it.get("item_code") or "").strip()
+        _nm = html.escape(str(it.get("item_name") or "—"))
+        item_cell = [Paragraph(f"<b>[{html.escape(_code)}]</b> {_nm}" if _code else _nm, tbl_desc)]
         if it.get("description"):
             item_cell.append(
                 Paragraph(

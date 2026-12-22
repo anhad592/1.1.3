@@ -1653,6 +1653,12 @@ async def _item_links(item_ids: List[str]) -> Dict[str, Any]:
             "linked": bool(disp or orders)}
 
 
+@api_router.get("/items/codes")
+async def item_codes(user=Depends(get_current_user)):
+    rows = await db.items.find({"product_code": {"$nin": [None, ""]}}, {"_id": 0, "id": 1, "product_code": 1}).to_list(10000)
+    return {r["id"]: r["product_code"] for r in rows}
+
+
 @api_router.get("/items/{iid}/links")
 async def item_links(iid: str, user=Depends(get_current_user)):
     it = await db.items.find_one({"id": iid}, {"_id": 0, "id": 1, "name": 1})
@@ -8718,6 +8724,7 @@ async def ledger_preview_pdf(
 # ---------------------------------------------------------------------
 class SlipItemIn(BaseModel):
     item_name: Optional[str] = None
+    item_code: Optional[str] = None
     description: Optional[str] = None
     quantity: Optional[float] = 0
     unit_price: Optional[float] = 0

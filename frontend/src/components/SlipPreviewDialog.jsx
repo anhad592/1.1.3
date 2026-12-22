@@ -1,5 +1,6 @@
 import { printElement } from "@/lib/print";
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -21,6 +22,11 @@ function fmtDateOnly(iso) {
 
 // Printable dispatch slip preview. slipRow = { id, when, raw: dispatch }, party = customer.
 export default function SlipPreviewDialog({ slipRow, party, onClose }) {
+  const [codes, setCodes] = useState({});
+  useEffect(() => {
+    if (!slipRow) return;
+    api.get("/items/codes").then(({ data }) => setCodes(data || {})).catch(() => setCodes({}));
+  }, [slipRow]);
   return (
         <Dialog open={!!slipRow} onOpenChange={(o) => { if (!o) onClose(); }}>
           <DialogContent
@@ -95,7 +101,12 @@ export default function SlipPreviewDialog({ slipRow, party, onClose }) {
                       return (
                         <tr key={i} className="align-top">
                           <td className="border border-slate-300 px-2 py-1.5">
-                            <div className="font-bold text-slate-900">{it.item_name}</div>
+                            <div className="font-bold text-slate-900">
+                              {codes[it.item_id] && (
+                                <span className="font-mono-num mr-1.5 text-slate-700" data-testid={`slip-item-code-${i}`}>[{codes[it.item_id]}]</span>
+                              )}
+                              {it.item_name}
+                            </div>
                             {it.description && (
                               <div className="font-bold text-slate-900 uppercase mt-0.5" data-testid={`slip-item-desc-${i}`}>
                                 {it.description}
@@ -270,6 +281,7 @@ export default function SlipPreviewDialog({ slipRow, party, onClose }) {
                       dispatched_by: slipRow.raw.dispatched_by || null,
                       items: (slipRow.raw.items || []).map((it) => ({
                         item_name: it.item_name != null ? String(it.item_name) : null,
+                        item_code: codes[it.item_id] || null,
                         description:
                           it.description != null && it.description !== ""
                             ? String(it.description)
