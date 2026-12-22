@@ -66,8 +66,6 @@ export default function Orders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState(searchParams.get("q") || "");
-  const [codes, setCodes] = useState({});
-  useEffect(() => { api.get("/items/codes").then(({ data }) => setCodes(data || {})).catch(() => {}); }, []);
   const [filter, setFilter] = useState(searchParams.get("status") || "all");
   const [editTarget, setEditTarget] = useState(null);
   const location = useLocation();
@@ -146,13 +144,7 @@ export default function Orders() {
   const matchesQuery = (o) => {
     const s = q.trim().toLowerCase();
     if (!s) return false;
-    return (o.customer_name || "").toLowerCase().includes(s) ||
-           (o.customer_address || "").toLowerCase().includes(s) ||
-           o.items?.some((it) =>
-             (codes[it.item_id] || "").toLowerCase() === s ||
-             (it.item_name || "").toLowerCase().includes(s) ||
-             (it.product_name || "").toLowerCase().includes(s)
-           );
+    return (o.customer_name || "").toLowerCase().includes(s);
   };
   const matchIds = q.trim() ? filtered.filter(matchesQuery).map((o) => o.id) : [];
   const matchSet = new Set(matchIds);

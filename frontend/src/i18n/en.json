@@ -130,7 +130,7 @@
     "overline": "Orders",
     "title": "All Orders",
     "newBtn": "New Order",
-    "searchPlaceholder": "Search customer, product or code…",
+    "searchPlaceholder": "Search customer name…",
     "allStatus": "All Status",
     "tabPending": "Pending",
     "tabDispatched": "Dispatched",
