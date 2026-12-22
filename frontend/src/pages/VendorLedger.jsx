@@ -649,6 +649,20 @@ function EditPurchaseDialog({ open, purchase, onClose, onSaved }) {
     return s + (q > 0 ? q * r : 0);
   }, 0);
 
+  const [deleting, setDeleting] = useState(false);
+  const remove = async () => {
+    const label = form.bill_number ? `bill ${form.bill_number}` : "this purchase slip";
+    if (!window.confirm(`Delete ${label}? Its raw-material stock will be reversed. This cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/supplier-purchases/${form.id}`);
+      toast.success("Purchase slip deleted");
+      onSaved?.();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Delete failed");
+    } finally { setDeleting(false); }
+  };
+
   const save = async () => {
     const items = form.items
       .map((it) => ({
@@ -813,8 +827,17 @@ function EditPurchaseDialog({ open, purchase, onClose, onSaved }) {
             />
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} className="rounded-sm">Cancel</Button>
+        <DialogFooter className="gap-2">
+          <Button
+            variant="outline"
+            onClick={remove}
+            disabled={deleting || saving}
+            data-testid="edit-purchase-delete"
+            className="rounded-sm text-red-600 border-red-300 hover:bg-red-50 sm:mr-auto"
+          >
+            <Trash2 className="w-4 h-4 mr-1.5" /> {deleting ? "Deleting…" : "Delete slip"}
+          </Button>
+          <Button variant="outline" onClick={onClose} className="rounded-sm" data-testid="edit-purchase-cancel">Cancel</Button>
           <Button
             onClick={save}
             disabled={saving}
