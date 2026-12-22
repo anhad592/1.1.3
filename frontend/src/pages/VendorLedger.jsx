@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import IstBadge from "@/components/IstBadge";
 import LedgerPrintDialog from "@/components/LedgerPrintDialog";
-import { todayIso, isoDaysAgo } from "@/lib/dates";
+import { todayIso } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
 import { Label } from "@/components/ui/label";
 import { RawMaterialPicker } from "@/pages/PurchaseCenter";
@@ -148,7 +148,7 @@ export default function VendorLedger() {
   const canEditVendorLedger = canAct("edit:vendorLedger");
   const [vendors, setVendors] = useState([]);
   const [draft, setDraft] = useState({
-    startDate: isoDaysAgo(90),
+    startDate: "2026-04-01",
     endDate: todayIso(),
     vendorId: "",
   });

@@ -24,7 +24,7 @@ import LedgerPrintDialog from "@/components/LedgerPrintDialog";
 import SlipPreviewDialog from "@/components/SlipPreviewDialog";
 import ItemSearchInput from "@/components/ItemSearchInput";
 import CodeUsageSearch from "@/components/CodeUsageSearch";
-import { todayIso as _todayIso, isoDaysAgo as _isoDaysAgo } from "@/lib/dates";
+import { todayIso as _todayIso } from "@/lib/dates";
 
 const fmtINR = (v) => Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
@@ -40,7 +40,6 @@ function fmtDateOnly(iso) {
 }
 
 function todayIso() { return _todayIso(); }
-function isoDaysAgo(n) { return _isoDaysAgo(n); }
 
 const PAYMENT_SOURCES = ["cash", "upi", "bank_transfer", "neft", "rtgs", "cheque", "card", "adjustment", "other"];
 
@@ -220,7 +219,7 @@ export default function DispatchLedger() {
   const [saleReturnMeta, setSaleReturnMeta] = useState({ total: 0, total_amount: 0 });
 
   const [partyDraft, setPartyDraft] = useState({
-    startDate: isoDaysAgo(90),
+    startDate: "2026-04-01",
     endDate: todayIso(),
     partyId: "",
   });
@@ -393,8 +392,8 @@ export default function DispatchLedger() {
       // surrounding context loads automatically.
       const slipIso = (d.dispatched_at || d.created_at || "").slice(0, 10);
       if (c.id && slipIso) {
-        const start = slipIso;
-        const end = slipIso;
+        const start = slipIso < "2026-04-01" ? slipIso : "2026-04-01";
+        const end = todayIso();
         setPartyApplied({ partyId: c.id, startDate: start, endDate: end });
       }
       // Open the preview immediately using the lookup payload.
