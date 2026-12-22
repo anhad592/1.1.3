@@ -434,16 +434,17 @@ export default function Products() {
                            const isDirty = String(d.max || "") !== String(it.max_per_bag ?? "");
                            return (
                              <div key={it.id}
-                                  className="grid grid-cols-12 gap-2 items-center bg-white border border-slate-200 rounded-sm px-3 py-2"
+                                  className={`grid grid-cols-12 gap-2 items-center border rounded-sm px-3 py-2 ${it.product_code ? "bg-green-50 border-green-300" : "bg-red-50 border-red-300"}`}
+                                  data-code-status={it.product_code ? "filled" : "missing"}
                                   data-testid={`sku-row-${it.id}`}>
                                <div className="col-span-12 sm:col-span-6 min-w-0">
                                  <div className="text-sm font-bold text-slate-900 truncate flex items-center gap-2">
                                    {it.product_code ? (
-                                     <span className="shrink-0 font-mono-num text-[11px] font-bold text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-sm"
+                                     <span className="shrink-0 font-mono-num text-[11px] font-bold text-green-800 bg-green-100 border border-green-300 px-1.5 py-0.5 rounded-sm"
                                            data-testid={`sku-code-${it.id}`}>{it.product_code}</span>
                                    ) : canEditProducts ? (
                                      <button type="button" onClick={() => openEditSku(it)} data-testid={`sku-add-code-${it.id}`}
-                                             className="shrink-0 text-[10px] font-bold text-slate-500 border border-dashed border-slate-300 px-1.5 py-0.5 rounded-sm hover:bg-slate-50">
+                                             className="shrink-0 text-[10px] font-bold text-red-700 bg-white border border-dashed border-red-400 px-1.5 py-0.5 rounded-sm hover:bg-red-100">
                                        + Code
                                      </button>
                                    ) : null}
